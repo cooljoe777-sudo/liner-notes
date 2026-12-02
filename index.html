@@ -277,6 +277,7 @@
 
     <!-- 編集フォーム -->
     <div id="viewEdit" class="hidden">
+      <div class="toprow"><button class="backbtn" id="editBackTop">← 戻る</button></div>
       <h1 class="logo" style="font-size:24px;" id="editTitle">編集</h1>
       <p class="crumb" id="editInfo"></p>
       <div id="editFields"></div>
@@ -287,6 +288,7 @@
         <button class="sub" id="editReset">入力内容をリセット</button>
       </div>
       <button class="danger" id="editDelete" style="display:none;">データを削除</button>
+      <div style="margin-top:14px;"><button class="backbtn" id="editBackBottom">← 戻る</button></div>
     </div>
 
   </div>
@@ -316,7 +318,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-02 00:40版';
+const BUILD = '2026-12-02 17:20版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -439,8 +441,12 @@ async function deleteAlbumImage() {
   $('editDelete').addEventListener('click', deleteEdit);
   $('editReset').addEventListener('click', resetEdit);
   $('editCancel').addEventListener('click', () => { if (editCtx) { const b = editCtx.backFn; editCtx = null; b('cancel'); } });
+  const editBack = () => { if (editCtx) { const b = editCtx.backFn; editCtx = null; b('cancel'); } };
+  $('editBackTop').addEventListener('click', editBack);
+  $('editBackBottom').addEventListener('click', editBack);
   document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => {
     const to = b.dataset.back;
+    if (to === 'top') { try { sessionStorage.removeItem('ln_nav'); } catch (e) {} }
     if (to === 'artist' && curArtist) { buildArtist(curArtist); return; }
     if (to === 'album' && curAlbum) { buildAlbum(curAlbum); return; }
     showView(to);
@@ -648,6 +654,7 @@ function loadCache() {
   return null;
 }
 function refreshCurrentView() {
+  if (!$('viewEdit').classList.contains('hidden')) return;
   if (!$('viewSong').classList.contains('hidden')) return;
   if (!$('viewAlbum').classList.contains('hidden') && curAlbum) {
     const al = (DB['albums.json'] || []).find(x => x.id === curAlbum.id);
@@ -660,6 +667,37 @@ function refreshCurrentView() {
   if (!$('viewArtists').classList.contains('hidden')) { buildArtists(); return; }
   if (!$('viewGenres').classList.contains('hidden')) { buildGenres(); return; }
   buildTop();
+}
+function saveNav(view) {
+  try {
+    sessionStorage.setItem('ln_nav', JSON.stringify({
+      view: view,
+      cat: curCategory || null,
+      genre: curGenre || null,
+      artistId: curArtist ? curArtist.id : null,
+      albumId: curAlbum ? curAlbum.id : null,
+      songId: curSong ? curSong.id : null
+    }));
+  } catch (e) {}
+}
+function restoreNav() {
+  let st = null;
+  try { st = JSON.parse(sessionStorage.getItem('ln_nav') || 'null'); } catch (e) {}
+  if (!st || !st.view || st.view === 'top') return;
+  if (st.view === 'genres') { if (st.cat) curCategory = st.cat; buildGenres(); showView('genres'); return; }
+  if (st.view === 'artists') { if (st.cat) curCategory = st.cat; if (st.genre) curGenre = st.genre; buildArtists(); showView('artists'); return; }
+  const a = st.artistId ? (DB['artists.json'] || []).find(x => x.id === st.artistId) : null;
+  if (!a) return;
+  if (st.view === 'artist') { buildArtist(a); return; }
+  const al = st.albumId ? (DB['albums.json'] || []).find(x => x.id === st.albumId) : null;
+  if (!al) { buildArtist(a); return; }
+  buildArtist(a);
+  if (st.view === 'album') { buildAlbum(al); return; }
+  if (st.view === 'song') {
+    const s = st.songId ? (DB['songs.json'] || []).find(x => x.id === st.songId) : null;
+    buildAlbum(al);
+    if (s) buildSong(s);
+  }
 }
 function imgName(base) {
   for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
@@ -771,6 +809,7 @@ async function afterSignIn() {
     buildTop();
     $('appArea').classList.remove('hidden');
     showView('top');
+    restoreNav();
     log('控えのデータで表示しました');
     usedCache = true;
   }
@@ -813,6 +852,7 @@ async function afterSignIn() {
         $('appArea').classList.remove('hidden');
         showView('top');
       }
+      restoreNav();
     } else {
       localStorage.removeItem('ln_cache');
       $('dataCard').classList.remove('hidden');
@@ -904,6 +944,7 @@ function buildGenres() {
     }
   }
   if (list.length === 0) wrap.innerHTML = '<p class="status dim">ジャンルがありません</p>';
+  saveNav('genres');
 }
 function buildArtists() {
   $('artistCrumb').textContent = curCategory + ' / ' + curGenre;
@@ -938,6 +979,7 @@ function buildArtists() {
     }
   }
   if (list.length === 0) wrap.innerHTML = '<p class="status dim">アーティストがありません</p>';
+  saveNav('artists');
 }
 function itunesSearch(name) {
   const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(name) + '&entity=musicArtist&limit=10&country=JP';
@@ -1067,6 +1109,7 @@ function buildArtist(a) {
     row.appendChild(eb);
     wrap.appendChild(row);
   }
+  saveNav('artist');
   showView('artist');
 }
 
@@ -1099,6 +1142,7 @@ function buildAlbum(al) {
     row.appendChild(eb);
     wrap.appendChild(row);
   }
+  saveNav('album');
   showView('album');
 }
 
@@ -1471,6 +1515,7 @@ function buildSong(s) {
   }
   if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow');
   if (wrap.innerHTML === '') wrap.innerHTML = '<p class="status dim">歌詞・対訳・うんちく・エピソードなどは未登録です</p>';
+  saveNav('song');
   showView('song');
 }
 </script>
