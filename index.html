@@ -316,7 +316,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-11-28 15:50版';
+const BUILD = '2026-12-02 00:40版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -337,6 +337,10 @@ let curSong = null;
 let genreEditMode = false;
 let artistEditMode = false;
 let albumEditMode = false;
+let fileIds = {};
+let saveSeq = 0;
+let bgPending = {};
+let bgRunning = false;
 let reorderSnapshot = null;
 
 const $ = id => document.getElementById(id);
@@ -575,26 +579,42 @@ async function findFile(name) {
   return (res.files && res.files.length > 0) ? res.files[0].id : null;
 }
 async function downloadJson(name) {
-  const id = await findFile(name);
+  const id = fileIds[name] || await findFile(name);
   if (!id) return null;
+  fileIds[name] = id;
   const r = await api('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media');
   return r.json();
 }
 async function uploadJson(name, text) {
-  const existing = await findFile(name);
-  if (existing) {
-    await api('https://www.googleapis.com/upload/drive/v3/files/' + existing + '?uploadType=media', {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: text
-    });
-    log(name + ' を上書き保存しました');
-  } else {
-    const meta = { name: name, parents: [folderId], mimeType: 'application/json' };
-    const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
-    form.append('file', new Blob([text], { type: 'application/json' }));
-    await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form });
-    log(name + ' を新規保存しました');
+  const patch = (id) => api('https://www.googleapis.com/upload/drive/v3/files/' + id + '?uploadType=media', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: text
+  });
+  let id = fileIds[name] || await findFile(name);
+  if (id) {
+    try {
+      await patch(id);
+      fileIds[name] = id;
+      log(name + ' を上書き保存しました');
+      return;
+    } catch (e) {
+      if (!fileIds[name]) throw e;
+      delete fileIds[name];
+      id = await findFile(name);
+      if (id) {
+        await patch(id);
+        fileIds[name] = id;
+        log(name + ' を上書き保存しました');
+        return;
+      }
+    }
   }
+  const meta = { name: name, parents: [folderId], mimeType: 'application/json' };
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  form.append('file', new Blob([text], { type: 'application/json' }));
+  const res = await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form });
+  try { const j = await res.json(); if (j && j.id) fileIds[name] = j.id; } catch (e) {}
+  log(name + ' を新規保存しました');
 }
 
 async function loadImageIndex() {
@@ -605,6 +625,7 @@ async function loadImageIndex() {
   for (const f of (res.files || [])) {
     allCount++;
     if (/\.(jpg|jpeg|png|webp|gif)$/i.test(f.name)) IMG[f.name] = f.id;
+    if (DATA_FILES.indexOf(f.name) >= 0) fileIds[f.name] = f.id;
   }
   const names = Object.keys(IMG);
   log('フォルダ内のファイル総数: ' + allCount + ' / 画像: ' + names.length + ' 件');
@@ -762,9 +783,22 @@ async function afterSignIn() {
     folderId = fid;
     log('専用フォルダを確認しました: ' + folderId);
     if (!usedCache) setStatus($('dataStatus'), 'Driveのデータを確認しています…', 'dim');
+    if (usedCache) {
+      const pend = loadPending();
+      if (pend.length) {
+        for (const n of pend) if (DB[n]) bgPending[n] = true;
+        if (Object.keys(bgPending).length) { log('前回の未送信分を送ります'); await runBgSave(); }
+      }
+    }
+    const seq0 = saveSeq;
     let missing = [];
     const results = await Promise.all(DATA_FILES.map(name => downloadJson(name)));
-    DATA_FILES.forEach((name, i) => { if (results[i] === null) missing.push(name); else DB[name] = results[i]; });
+    if (saveSeq !== seq0 || editCtx) {
+      DATA_FILES.forEach((name, i) => { if (results[i] === null) missing.push(name); });
+      log('入力と重なったため、読み直したデータは反映しませんでした');
+    } else {
+      DATA_FILES.forEach((name, i) => { if (results[i] === null) missing.push(name); else DB[name] = results[i]; });
+    }
     if (missing.length === 0) {
       setStatus($('dataStatus'), 'データを読み込みました（アーティスト ' + DB['artists.json'].length + ' 件）', 'ok');
       $('importArea').classList.add('hidden');
@@ -932,8 +966,7 @@ async function findAmUrl(a) {
     if (!cands.length) { alert('Apple Musicで見つかりませんでした'); return; }
     showAmPick(cands, async (link) => {
       a.am_url = link;
-      try { await persistFiles(['artists.json']); log('Apple Music URLを保存しました'); }
-      catch (e) { log('URLの保存エラー: ' + e.message); }
+      persistFiles(['artists.json']); log('Apple Music URLを保存しています');
       if (curArtist && curArtist.id === a.id) $('artistAm').href = link;
       window.open(link, '_blank');
     });
@@ -1077,9 +1110,36 @@ function newId() {
     return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
   });
 }
-async function persistFiles(names) {
-  for (const n of names) await uploadJson(n, JSON.stringify(DB[n], null, 2));
+function loadPending() { try { return JSON.parse(localStorage.getItem('ln_pending') || '[]'); } catch (e) { return []; } }
+function storePending() {
+  const arr = Object.keys(bgPending);
+  if (arr.length) localStorage.setItem('ln_pending', JSON.stringify(arr));
+  else localStorage.removeItem('ln_pending');
+}
+function persistFiles(names) {
+  saveSeq++;
   saveCache();
+  for (const n of names) bgPending[n] = true;
+  storePending();
+  runBgSave();
+}
+async function runBgSave() {
+  if (bgRunning) return;
+  bgRunning = true;
+  try {
+    let guard = 0;
+    while (Object.keys(bgPending).length && guard < 3) {
+      guard++;
+      for (const n of Object.keys(bgPending)) {
+        try { await uploadJson(n, JSON.stringify(DB[n], null, 2)); delete bgPending[n]; storePending(); }
+        catch (e) { log('保存エラー: ' + n + '（後で再送します）: ' + e.message); }
+      }
+    }
+    if (Object.keys(bgPending).length) {
+      log('未送信の保存があります。次回アプリを開いた時に送ります');
+      setStatus($('dataStatus'), '未送信の保存があります。次回アプリを開いた時に送ります', 'err');
+    }
+  } finally { bgRunning = false; }
 }
 function freshArtist() { if (!curArtist) return null; return (DB['artists.json'] || []).find(a => a.id === curArtist.id) || null; }
 function freshAlbum() { if (!curAlbum) return null; return (DB['albums.json'] || []).find(a => a.id === curAlbum.id) || null; }
@@ -1159,7 +1219,7 @@ async function toggleGenreReorder() {
     buildGenres();
   } else {
     genreEditMode = false;
-    try { await persistFiles(['genres.json']); log('ジャンルの並び順を保存しました'); }
+    try { await persistFiles(['genres.json']); log('ジャンルの並び順を保存しています'); }
     catch (e) { log('並び順の保存エラー: ' + e.message); }
     reorderSnapshot = null;
     buildGenres();
@@ -1177,7 +1237,7 @@ async function toggleArtistReorder() {
     buildArtists();
   } else {
     artistEditMode = false;
-    try { await persistFiles(['artists.json']); log('アーティストの並び順を保存しました'); }
+    try { await persistFiles(['artists.json']); log('アーティストの並び順を保存しています'); }
     catch (e) { log('並び順の保存エラー: ' + e.message); }
     reorderSnapshot = null;
     buildArtists();
@@ -1195,7 +1255,7 @@ async function toggleAlbumReorder() {
     if (curArtist) buildArtist(curArtist);
   } else {
     albumEditMode = false;
-    try { await persistFiles(['albums.json']); log('アルバムの並び順を保存しました'); }
+    try { await persistFiles(['albums.json']); log('アルバムの並び順を保存しています'); }
     catch (e) { log('並び順の保存エラー: ' + e.message); }
     reorderSnapshot = null;
     if (curArtist) buildArtist(curArtist);
@@ -1236,7 +1296,7 @@ function backFromSongFormToSong(r) {
 const EDIT_FIELDS = {
   artist: [['text', 'name', 'アーティスト名'], ['text', 'genre', 'ジャンル'], ['seg', 'category', 'カテゴリ'], ['text', 'am_url', 'Apple Music URL'], ['long', 'bio', 'バイオグラフィ']],
   album: [['text', 'title', 'アルバム名'], ['text', 'year', 'リリース年'], ['long', 'note', 'ライナーノーツ']],
-  song: [['text', 'track_no', 'トラック番号'], ['text', 'title', '曲名'], ['long', 'lyrics', '歌詞'], ['long', 'translation', '対訳'], ['long', 'memo', 'メモ']]
+  song: [['text', 'track_no', 'トラック番号'], ['text', 'title', '曲名'], ['long', 'lyrics', '歌詞'], ['long', 'translation', '対訳'], ['long', 'memo', 'うんちく・エピソードなど']]
 };
 const FILE_OF_MODE = { artist: 'artists.json', album: 'albums.json', song: 'songs.json' };
 const LABEL_OF_MODE = { artist: 'アーティスト', album: 'アルバム', song: '曲' };
@@ -1321,34 +1381,26 @@ async function saveEdit() {
     setStatus($('editStatus'), LABEL_OF_MODE[mode] + '名を入れてください', 'err');
     return;
   }
-  $('editSave').disabled = true;
-  try {
-    const files = [FILE_OF_MODE[mode]];
-    const arr = DB[files[0]];
-    if (editCtx.isNew) arr.push(d);
-    else {
-      const i = arr.findIndex(x => x.id === d.id);
-      if (i >= 0) arr[i] = d; else arr.push(d);
-    }
-    if (mode === 'artist' && d.genre && d.category) {
-      const exists = DB['genres.json'].some(g => g.name === d.genre && g.category === d.category);
-      if (!exists) {
-        DB['genres.json'].push({ id: newId(), name: d.genre, category: d.category });
-        files.push('genres.json');
-        log('ジャンル「' + d.genre + '」を新規登録しました');
-      }
-    }
-    await persistFiles(files);
-    log(LABEL_OF_MODE[mode] + 'を保存しました: ' + (d.name || d.title || ''));
-    const back = editCtx.backFn;
-    editCtx = null;
-    $('editSave').disabled = false;
-    back(d);
-  } catch (e) {
-    setStatus($('editStatus'), '保存エラー: ' + e.message, 'err');
-    log('保存エラー: ' + e.message);
-    $('editSave').disabled = false;
+  const files = [FILE_OF_MODE[mode]];
+  const arr = DB[files[0]];
+  if (editCtx.isNew) arr.push(d);
+  else {
+    const i = arr.findIndex(x => x.id === d.id);
+    if (i >= 0) arr[i] = d; else arr.push(d);
   }
+  if (mode === 'artist' && d.genre && d.category) {
+    const exists = DB['genres.json'].some(g => g.name === d.genre && g.category === d.category);
+    if (!exists) {
+      DB['genres.json'].push({ id: newId(), name: d.genre, category: d.category });
+      files.push('genres.json');
+      log('ジャンル「' + d.genre + '」を新規登録しました');
+    }
+  }
+  persistFiles(files);
+  log(LABEL_OF_MODE[mode] + 'を保存しています: ' + (d.name || d.title || ''));
+  const back = editCtx.backFn;
+  editCtx = null;
+  back(d);
 }
 async function deleteEdit() {
   if (!editCtx || editCtx.isNew) return;
@@ -1359,31 +1411,23 @@ async function deleteEdit() {
   if (mode === 'artist') msg += '\nこのアーティストのアルバムと曲もすべて削除されます。';
   if (mode === 'album') msg += '\nこのアルバムの曲もすべて削除されます。';
   if (!confirm(msg)) return;
-  $('editDelete').disabled = true;
-  try {
-    let files;
-    if (mode === 'artist') {
-      cascadeDeleteArtist(d.id);
-      files = ['artists.json', 'albums.json', 'songs.json'];
-    } else if (mode === 'album') {
-      DB['songs.json'] = DB['songs.json'].filter(s => s.album_id !== d.id);
-      DB['albums.json'] = DB['albums.json'].filter(al => al.id !== d.id);
-      files = ['albums.json', 'songs.json'];
-    } else {
-      DB['songs.json'] = DB['songs.json'].filter(s => s.id !== d.id);
-      files = ['songs.json'];
-    }
-    await persistFiles(files);
-    log('削除しました: ' + label);
-    const back = editCtx.backFn;
-    editCtx = null;
-    $('editDelete').disabled = false;
-    back(null);
-  } catch (e) {
-    setStatus($('editStatus'), '削除エラー: ' + e.message, 'err');
-    log('削除エラー: ' + e.message);
-    $('editDelete').disabled = false;
+  let files;
+  if (mode === 'artist') {
+    cascadeDeleteArtist(d.id);
+    files = ['artists.json', 'albums.json', 'songs.json'];
+  } else if (mode === 'album') {
+    DB['songs.json'] = DB['songs.json'].filter(s => s.album_id !== d.id);
+    DB['albums.json'] = DB['albums.json'].filter(al => al.id !== d.id);
+    files = ['albums.json', 'songs.json'];
+  } else {
+    DB['songs.json'] = DB['songs.json'].filter(s => s.id !== d.id);
+    files = ['songs.json'];
   }
+  persistFiles(files);
+  log('削除しました: ' + label);
+  const back = editCtx.backFn;
+  editCtx = null;
+  back(null);
 }
 
 function splitBlocks(text) {
@@ -1405,7 +1449,6 @@ function buildSong(s) {
     wrap.appendChild(h);
     wrap.appendChild(d);
   };
-  if (s.memo) addSection('メモ', s.memo, 'memoNarrow');
   const wide = window.matchMedia('(min-width: 900px)').matches;
   if (wide && s.lyrics && s.translation) {
     const grid = document.createElement('div');
@@ -1426,7 +1469,8 @@ function buildSong(s) {
     if (s.lyrics) addSection('歌詞', s.lyrics);
     if (s.translation) addSection('対訳', s.translation);
   }
-  if (wrap.innerHTML === '') wrap.innerHTML = '<p class="status dim">歌詞・対訳・メモは未登録です</p>';
+  if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow');
+  if (wrap.innerHTML === '') wrap.innerHTML = '<p class="status dim">歌詞・対訳・うんちく・エピソードなどは未登録です</p>';
   showView('song');
 }
 </script>
