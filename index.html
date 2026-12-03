@@ -318,7 +318,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-03 18:25版';
+const BUILD = '2026-12-03 18:35版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -898,7 +898,22 @@ async function importData() {
   }
 }
 
+let curViewName = null;
+const viewScroll = {};
+window.addEventListener('scroll', () => {
+  if (curViewName && curViewName !== 'edit') viewScroll[curViewName] = window.scrollY;
+}, { passive: true });
+function capScroll(v) {
+  const el = $('view' + v.charAt(0).toUpperCase() + v.slice(1));
+  return (el && !el.classList.contains('hidden')) ? window.scrollY : null;
+}
+function restScroll(v, y) {
+  if (y === null || y === undefined) return;
+  window.scrollTo(0, y);
+  viewScroll[v] = y;
+}
 function showView(v) {
+  const changed = v !== curViewName;
   for (const id of ['viewTop','viewGenres','viewArtists','viewArtist','viewAlbum','viewSong','viewEdit']) $(id).classList.add('hidden');
   if (v === 'top') $('viewTop').classList.remove('hidden');
   if (v === 'genres') $('viewGenres').classList.remove('hidden');
@@ -907,10 +922,13 @@ function showView(v) {
   if (v === 'album') $('viewAlbum').classList.remove('hidden');
   if (v === 'song') $('viewSong').classList.remove('hidden');
   if (v === 'edit') $('viewEdit').classList.remove('hidden');
-  window.scrollTo(0, 0);
+  curViewName = v;
+  if (v === 'edit') { window.scrollTo(0, 0); return; }
+  if (changed) window.scrollTo(0, viewScroll[v] || 0);
 }
 
 function buildTop() {
+  const y0 = capScroll('top');
   setImgByBase($('topImage'), 'top_image');
   const wrap = $('categoryList');
   wrap.innerHTML = '';
@@ -920,8 +938,10 @@ function buildTop() {
     b.addEventListener('click', () => { curCategory = c.name; buildGenres(); showView('genres'); });
     wrap.appendChild(b);
   }
+  restScroll('top', y0);
 }
 function buildGenres() {
+  const y0 = capScroll('genres');
   $('genreCrumb').textContent = 'カテゴリ: ' + curCategory;
   $('genreReorderBtn').textContent = genreEditMode ? '完了' : '並替・削除';
   $('genreReorderCancel').classList.toggle('hidden', !genreEditMode);
@@ -947,8 +967,10 @@ function buildGenres() {
   }
   if (list.length === 0) wrap.innerHTML = '<p class="status dim">ジャンルがありません</p>';
   saveNav('genres');
+  restScroll('genres', y0);
 }
 function buildArtists() {
+  const y0 = capScroll('artists');
   $('artistCrumb').textContent = curCategory + ' / ' + curGenre;
   $('artistReorderBtn').textContent = artistEditMode ? '完了' : '並替・削除';
   $('artistReorderCancel').classList.toggle('hidden', !artistEditMode);
@@ -982,6 +1004,7 @@ function buildArtists() {
   }
   if (list.length === 0) wrap.innerHTML = '<p class="status dim">アーティストがありません</p>';
   saveNav('artists');
+  restScroll('artists', y0);
 }
 function itunesSearch(name) {
   const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(name) + '&entity=musicArtist&limit=10&country=JP';
@@ -1034,6 +1057,7 @@ function showAmPick(cands, onPick) {
 }
 
 function buildArtist(a) {
+  const y0 = capScroll('artist');
   curArtist = a;
   if (albumEditMode && reorderSnapshot && reorderSnapshot.artistId !== a.id) { restoreOrder(reorderSnapshot); reorderSnapshot = null; albumEditMode = false; }
   $('artistName').textContent = a.name;
@@ -1113,9 +1137,11 @@ function buildArtist(a) {
   }
   saveNav('artist');
   showView('artist');
+  restScroll('artist', y0);
 }
 
 function buildAlbum(al) {
+  const y0 = capScroll('album');
   curAlbum = al;
   $('albumTitle').textContent = al.title;
   $('albumMeta').textContent = (curArtist ? curArtist.name : '') + (al.year ? ' / ' + al.year : '') + (al.genre ? ' / ' + al.genre : '');
@@ -1146,6 +1172,7 @@ function buildAlbum(al) {
   }
   saveNav('album');
   showView('album');
+  restScroll('album', y0);
 }
 
 // ===== 編集機能 =====
@@ -1519,6 +1546,7 @@ function splitBlocks(text) {
   return String(text || '').split(/\n\s*\n/).map(b => b.trim()).filter(b => b.length > 0);
 }
 function buildSong(s) {
+  const y0 = capScroll('song');
   curSong = s;
   $('songTitle').textContent = s.title;
   $('songMeta').textContent = (curAlbum ? curAlbum.title : '') + (s.track_no ? ' / Track ' + s.track_no : '');
@@ -1558,6 +1586,7 @@ function buildSong(s) {
   if (wrap.innerHTML === '') wrap.innerHTML = '<p class="status dim">歌詞・対訳・うんちく・エピソードなどは未登録です</p>';
   saveNav('song');
   showView('song');
+  restScroll('song', y0);
 }
 </script>
 </body>
