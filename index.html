@@ -318,7 +318,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-02 17:20版';
+const BUILD = '2026-12-03 18:05版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -931,8 +931,8 @@ function buildGenres() {
     const count = DB['artists.json'].filter(a => a.category === curCategory && a.genre === g.name).length;
     if (genreEditMode) {
       wrap.appendChild(ctlRow(g.name + '（' + count + '件）',
-        () => { moveInGroup('genres.json', x => x.category === curCategory, g.id, -1); buildGenres(); },
-        () => { moveInGroup('genres.json', x => x.category === curCategory, g.id, 1); buildGenres(); },
+        (e) => { moveInGroup('genres.json', x => x.category === curCategory, g.id, -1); swapRow(e.currentTarget, -1); },
+        (e) => { moveInGroup('genres.json', x => x.category === curCategory, g.id, 1); swapRow(e.currentTarget, 1); },
         () => deleteGenre(g)));
     } else {
       const b = document.createElement('button');
@@ -957,8 +957,8 @@ function buildArtists() {
   for (const a of list) {
     if (artistEditMode) {
       wrap.appendChild(ctlRow(a.name,
-        () => { moveInGroup('artists.json', x => x.category === curCategory && x.genre === curGenre, a.id, -1); buildArtists(); },
-        () => { moveInGroup('artists.json', x => x.category === curCategory && x.genre === curGenre, a.id, 1); buildArtists(); },
+        (e) => { moveInGroup('artists.json', x => x.category === curCategory && x.genre === curGenre, a.id, -1); swapRow(e.currentTarget, -1); },
+        (e) => { moveInGroup('artists.json', x => x.category === curCategory && x.genre === curGenre, a.id, 1); swapRow(e.currentTarget, 1); },
         () => deleteArtistFromList(a)));
       continue;
     }
@@ -1089,7 +1089,7 @@ function buildArtist(a) {
       const mk = (t, dir) => {
         const b = document.createElement('button');
         b.className = 'sub ctlbtn'; b.textContent = t;
-        b.addEventListener('click', () => { moveInGroup('albums.json', x => x.artist_id === a.id, al.id, dir); buildArtist(a); });
+        b.addEventListener('click', (e) => { moveInGroup('albums.json', x => x.artist_id === a.id, al.id, dir); swapRow(e.currentTarget, dir); });
         row.appendChild(b);
       };
       mk('↑', -1); mk('↓', 1);
@@ -1216,6 +1216,18 @@ function moveInGroup(file, pred, id, dir) {
   if (idx < 0 || j < 0 || j >= group.length) return;
   const tmp = group[idx]; group[idx] = group[j]; group[j] = tmp;
   applyGroupOrder(file, pred, group.map(x => x.id));
+}
+function swapRow(btn, dir) {
+  const row = btn.closest('.rowwrap');
+  if (!row || !row.parentNode) return;
+  const parent = row.parentNode;
+  if (dir < 0) {
+    const prev = row.previousElementSibling;
+    if (prev && prev.classList.contains('rowwrap')) parent.insertBefore(row, prev);
+  } else {
+    const next = row.nextElementSibling;
+    if (next && next.classList.contains('rowwrap')) parent.insertBefore(next, row);
+  }
 }
 function restoreOrder(snap) {
   const map = {};
