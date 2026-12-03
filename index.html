@@ -318,7 +318,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-03 18:05版';
+const BUILD = '2026-12-03 18:25版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -654,6 +654,7 @@ function loadCache() {
   return null;
 }
 function refreshCurrentView() {
+  if (genreEditMode || artistEditMode || albumEditMode) return;
   if (!$('viewEdit').classList.contains('hidden')) return;
   if (!$('viewSong').classList.contains('hidden')) return;
   if (!$('viewAlbum').classList.contains('hidden') && curAlbum) {
@@ -681,6 +682,7 @@ function saveNav(view) {
   } catch (e) {}
 }
 function restoreNav() {
+  if (genreEditMode || artistEditMode || albumEditMode) return;
   let st = null;
   try { st = JSON.parse(sessionStorage.getItem('ln_nav') || 'null'); } catch (e) {}
   if (!st || !st.view || st.view === 'top') return;
@@ -832,7 +834,7 @@ async function afterSignIn() {
     const seq0 = saveSeq;
     let missing = [];
     const results = await Promise.all(DATA_FILES.map(name => downloadJson(name)));
-    if (saveSeq !== seq0 || editCtx) {
+    if (saveSeq !== seq0 || editCtx || genreEditMode || artistEditMode || albumEditMode) {
       DATA_FILES.forEach((name, i) => { if (results[i] === null) missing.push(name); });
       log('入力と重なったため、読み直したデータは反映しませんでした');
     } else {
@@ -1229,6 +1231,30 @@ function swapRow(btn, dir) {
     if (next && next.classList.contains('rowwrap')) parent.insertBefore(next, row);
   }
 }
+function yearNum(y) {
+  const m = String(y == null ? '' : y).match(/\d+/);
+  return m ? parseInt(m[0], 10) : null;
+}
+function insertAlbumByYear(d) {
+  const nv = yearNum(d.year);
+  if (nv === null) return;
+  const arr = DB['albums.json'];
+  const i = arr.findIndex(x => x.id === d.id);
+  if (i < 0) return;
+  arr.splice(i, 1);
+  let pos = -1;
+  for (let k = 0; k < arr.length; k++) {
+    if (arr[k].artist_id !== d.artist_id) continue;
+    const v = yearNum(arr[k].year);
+    if (v === null || v <= nv) { pos = k; break; }
+  }
+  if (pos < 0) {
+    let last = -1;
+    for (let k = 0; k < arr.length; k++) if (arr[k].artist_id === d.artist_id) last = k;
+    pos = last >= 0 ? last + 1 : arr.length;
+  }
+  arr.splice(pos, 0, d);
+}
 function restoreOrder(snap) {
   const map = {};
   for (const it of DB[snap.file]) map[it.id] = it;
@@ -1439,7 +1465,10 @@ async function saveEdit() {
   }
   const files = [FILE_OF_MODE[mode]];
   const arr = DB[files[0]];
-  if (editCtx.isNew) arr.push(d);
+  if (editCtx.isNew) {
+    arr.push(d);
+    if (mode === 'album') insertAlbumByYear(d);
+  }
   else {
     const i = arr.findIndex(x => x.id === d.id);
     if (i >= 0) arr[i] = d; else arr.push(d);
