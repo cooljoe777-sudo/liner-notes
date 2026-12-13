@@ -54,6 +54,7 @@
   .rowbtn small { color: #999; font-size: 12px; }
   .backbtn { background: #2b2b2b; color: #f5f5f5; border: 1px solid #555; font-size: 14px; padding: 7px 12px; }
   .crumb { color: #999; font-size: 13px; margin: 8px 2px; text-align: center; }
+  #singleAlbums { white-space: pre-line; margin-top: 0; line-height: 1.7; }
   .bio { font-size: 14px; line-height: 1.9; white-space: pre-wrap; color: #eee; }
   .clamp { max-height: 220px; overflow: hidden; position: relative; }
   a.amlink {
@@ -301,6 +302,7 @@
       </div>
       <h1 class="logo" style="font-size:24px;" id="singleTitle"></h1>
       <p class="crumb" id="singleMeta"></p>
+      <div class="crumb hidden" id="singleAlbums"></div>
       <img id="singleImage" class="photoimg hidden" alt="">
       <a class="amlink" id="singleAm" href="#" target="_blank" rel="noopener">Apple Musicで探す</a>
       <div id="singleSections"></div>
@@ -353,7 +355,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-14 03:00版';
+const BUILD = '2026-12-14 03:25版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -1525,7 +1527,7 @@ const EDIT_FIELDS = {
   artist: [['text', 'name', 'アーティスト名'], ['text', 'genre', 'ジャンル'], ['seg', 'category', 'カテゴリ'], ['text', 'am_url', 'Apple Music URL'], ['long', 'bio', 'バイオグラフィ']],
   album: [['text', 'title', 'アルバム名'], ['text', 'year', 'リリース年'], ['long', 'note', 'ライナーノーツ']],
   song: [['text', 'track_no', 'トラック番号'], ['text', 'title', '曲名'], ['long', 'lyrics', '歌詞'], ['long', 'translation', '対訳'], ['long', 'memo', 'うんちく・エピソードなど']],
-  single: [['text', 'title', '曲名'], ['text', 'artist', 'アーティスト名'], ['text', 'year', '発売年'], ['text', 'album', '収録アルバム名'], ['long', 'memo', 'うんちく・エピソードなど'], ['long', 'lyrics', '歌詞'], ['long', 'translation', '対訳']]
+  single: [['text', 'title', '曲名'], ['text', 'artist', 'アーティスト名'], ['text', 'year', '発売年'], ['long', 'album', '収録アルバム名'], ['long', 'memo', 'うんちく・エピソードなど'], ['long', 'lyrics', '歌詞'], ['long', 'translation', '対訳']]
 };
 const FILE_OF_MODE = { artist: 'artists.json', album: 'albums.json', song: 'songs.json', single: 'singles.json' };
 const LABEL_OF_MODE = { artist: 'アーティスト', album: 'アルバム', song: '曲', single: '曲' };
@@ -1783,8 +1785,11 @@ function buildSingle(s) {
   const y0 = capScroll('single');
   curSingle = s;
   $('singleTitle').textContent = s.title;
-  const meta = [s.artist, s.year, s.album].filter(x => x && String(x).trim()).join(' / ');
+  const meta = [s.artist, s.year].filter(x => x && String(x).trim()).join(' / ');
   $('singleMeta').textContent = meta;
+  const alb = $('singleAlbums');
+  alb.textContent = s.album || '';
+  alb.classList.toggle('hidden', !(s.album && String(s.album).trim()));
   setImgByBase($('singleImage'), s.id);
   const am = $('singleAm');
   am.style.display = 'block';
