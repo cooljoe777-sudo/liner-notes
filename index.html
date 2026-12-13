@@ -355,7 +355,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-14 03:25版';
+const BUILD = '2026-12-14 03:35版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -916,7 +916,14 @@ async function afterSignIn() {
       log('入力と重なったため、読み直したデータは反映しませんでした');
     } else {
       DATA_FILES.forEach((name, i) => { if (results[i] === null) missing.push(name); else DB[name] = results[i]; });
-      if (singlesRes !== null) DB['singles.json'] = singlesRes;
+      if (singlesRes !== null && singlesRes.length > 0) {
+        DB['singles.json'] = singlesRes;
+      } else if (DB['singles.json'] && DB['singles.json'].length > 0) {
+        log('Single Trackの登録データを控えから守りました');
+        persistFiles(['singles.json']);
+      } else if (singlesRes !== null) {
+        DB['singles.json'] = singlesRes;
+      }
     }
     if (!DB['singles.json']) DB['singles.json'] = [];
     if (missing.length === 0) {
@@ -1023,8 +1030,21 @@ function buildTop() {
 }
 function ensureSingleGenre() {
   if (curCategory !== '洋楽' && curCategory !== '邦楽') return;
-  const exists = DB['genres.json'].some(g => g.single && g.category === curCategory);
-  if (!exists) DB['genres.json'].push({ id: newId(), name: 'Single Track', category: curCategory, single: true });
+  const arr = DB['genres.json'];
+  const mine = arr.filter(g => g.category === curCategory && (g.single || g.name === 'Single Track'));
+  let changed = false;
+  if (mine.length === 0) {
+    arr.push({ id: newId(), name: 'Single Track', category: curCategory, single: true });
+    changed = true;
+  } else {
+    if (!mine[0].single) { mine[0].single = true; changed = true; }
+    if (mine.length > 1) {
+      const drop = new Set(mine.slice(1).map(g => g.id));
+      DB['genres.json'] = arr.filter(g => !drop.has(g.id));
+      changed = true;
+    }
+  }
+  if (changed && folderId) persistFiles(['genres.json']);
 }
 function buildGenres() {
   const y0 = capScroll('genres');
