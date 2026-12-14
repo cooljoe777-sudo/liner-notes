@@ -54,6 +54,8 @@
   .rowbtn small { color: #999; font-size: 12px; }
   .backbtn { background: #2b2b2b; color: #f5f5f5; border: 1px solid #555; font-size: 14px; padding: 7px 12px; }
   .crumb { color: #999; font-size: 13px; margin: 8px 2px; text-align: center; }
+  #singleArtist { color: #ff8c1a; text-align: center; font-size: 24px; font-weight: bold; margin: 2px 0 4px; }
+  #singleMeta { color: #ddd; font-size: 15px; margin: 4px 2px 8px; }
   .bio { font-size: 14px; line-height: 1.9; white-space: pre-wrap; color: #eee; }
   .clamp { max-height: 220px; overflow: hidden; position: relative; }
   a.amlink {
@@ -300,6 +302,7 @@
         <button class="sub ctlbtn" id="singleSettingsBtn" style="margin-left:auto;">設定</button>
       </div>
       <h1 class="logo" style="font-size:24px;" id="singleTitle"></h1>
+      <div id="singleArtist"></div>
       <p class="crumb" id="singleMeta"></p>
       <img id="singleImage" class="photoimg hidden" alt="">
       <a class="amlink" id="singleAm" href="#" target="_blank" rel="noopener">Apple Musicで探す</a>
@@ -353,7 +356,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-14 03:45版';
+const BUILD = '2026-12-14 03:55版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -1803,8 +1806,9 @@ function buildSingle(s) {
   const y0 = capScroll('single');
   curSingle = s;
   $('singleTitle').textContent = s.title;
-  const meta = [s.artist, s.year].filter(x => x && String(x).trim()).join(' / ');
-  $('singleMeta').textContent = meta;
+  $('singleArtist').textContent = s.artist || '';
+  $('singleMeta').textContent = s.year ? String(s.year) : '';
+  $('singleMeta').classList.toggle('hidden', !s.year);
   setImgByBase($('singleImage'), s.id);
   const am = $('singleAm');
   am.style.display = 'block';
@@ -1821,7 +1825,9 @@ function buildSingle(s) {
     wrap.appendChild(h);
     wrap.appendChild(d);
   };
-  if (s.album && String(s.album).trim()) addSection('収録アルバム', s.album, 'memoNarrow');
+  let albText = s.album ? String(s.album) : '';
+  if (albText.trim() && albText.indexOf('\n') < 0) albText = albText.replace(/(\(\d{4}\))/g, '$1\n').trim();
+  if (albText.trim()) addSection('収録アルバム', albText, 'memoNarrow');
   if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow');
   const wide = window.matchMedia('(min-width: 900px)').matches;
   if (wide && s.lyrics && s.translation) {
