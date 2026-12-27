@@ -80,6 +80,11 @@
   }
   .topimg { width: calc(100% + 28px); margin: -6px -14px 0; height: 40vh; object-fit: contain; background: #000; display: block; }
   .photoimg { max-width: 100%; height: auto; display: block; margin: 6px 0; border-radius: 8px; }
+  .singlePhotos { display: flex; gap: 8px; justify-content: center; margin: 6px 0; }
+  .singlePhotos.hidden { display: none; }
+  .singlePhotos img.hidden { display: none; }
+  .singlePhotoBox { width: calc(50% - 4px); max-width: 260px; aspect-ratio: 1 / 1; object-fit: contain; background: #000; border-radius: 8px; display: block; }
+  .singleNoPhoto { display: flex; align-items: center; justify-content: center; background: #101010; border: 1px solid #444; color: #ddd; font-size: 15px; }
   #artistMeta { margin: 3px 2px; }
   #artistPhoto { height: 200px; width: auto; max-width: 100%; margin: 3px auto 6px; }
   .logoimg { max-height: 76px; max-width: 92%; display: block; margin: 4px auto; }
@@ -135,7 +140,7 @@
   #artistList .rowbtn.haslogo { border-color: #4a4a4a; }
   #artistList .logoimg { max-height: 48px; margin: 0 auto; }
   #albumList .rowbtn { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
-  @media (max-width: 899px) { #albumImage, #singleImage { width: 80%; margin: 6px auto; } }
+  @media (max-width: 899px) { #albumImage { width: 80%; margin: 6px auto; } }
   #albumList h2 { margin: 6px 0 8px; }
   #settingsList .rowbtn { white-space: nowrap; }
   .ampick { position: fixed; inset: 0; background: rgba(0,0,0,.8); z-index: 100; display: flex; align-items: center; justify-content: center; }
@@ -312,7 +317,7 @@
       <h1 class="logo" id="singleTitle"></h1>
       <div id="singleArtist"></div>
       <p class="crumb" id="singleMeta"></p>
-      <img id="singleImage" class="photoimg hidden" alt="">
+      <div id="singlePhotos" class="singlePhotos hidden"></div>
       <a class="amlink" id="singleAm" href="#" target="_blank" rel="noopener">Apple Musicで探す</a>
       <div id="singleSections"></div>
       <div class="bottomnav">
@@ -364,7 +369,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-14 13:20版';
+const BUILD = '2026-12-28 04:35版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -454,10 +459,12 @@ async function deleteAlbumImage() {
   try { await deleteImageFile(n); saveCache(); buildAlbum(curAlbum); }
   catch (e) { alert('削除に失敗しました: ' + e.message); }
 }
-async function deleteSingleImage() {
+async function deleteSingleImage(kind) {
   if (!curSingle) return;
-  if (!confirm('ジャケット画像を削除しますか？')) return;
-  const n = imgName(curSingle.id);
+  const isJacket = kind === 'jacket';
+  const base = isJacket ? 'jacket_' + curSingle.id : curSingle.id;
+  if (!confirm(isJacket ? 'ジャケットを削除しますか？' : 'アーティスト写真を削除しますか？')) return;
+  const n = imgName(base);
   if (!n) return;
   try { await deleteImageFile(n); saveCache(); buildSingle(curSingle); }
   catch (e) { alert('削除に失敗しました: ' + e.message); }
@@ -504,9 +511,11 @@ async function deleteSingleImage() {
     const s = curSingle;
     const items = [
       { label: '曲を編集', fn: () => openEdit('single', s, null, backFromSingleForm) },
-      { label: '画像を設定', fn: () => pickImageFor(s.id, () => { if (curSingle) buildSingle(curSingle); }) }
+      { label: 'アーティスト写真を設定', fn: () => pickImageFor(s.id, () => { if (curSingle) buildSingle(curSingle); }) }
     ];
-    if (imgName(s.id)) items.push({ label: '画像を削除', fn: () => deleteSingleImage() });
+    if (imgName(s.id)) items.push({ label: 'アーティスト写真を削除', fn: () => deleteSingleImage('artist') });
+    items.push({ label: 'ジャケットを設定', fn: () => pickImageFor('jacket_' + s.id, () => { if (curSingle) buildSingle(curSingle); }) });
+    if (imgName('jacket_' + s.id)) items.push({ label: 'ジャケットを削除', fn: () => deleteSingleImage('jacket') });
     showSettings(items);
   });
   $('editSave').addEventListener('click', saveEdit);
@@ -1816,6 +1825,30 @@ async function deleteSingleFromList(s) {
   catch (e) { log('削除の保存エラー: ' + e.message); }
   buildSingles();
 }
+function buildSinglePhotos(s) {
+  const wrap = $('singlePhotos');
+  wrap.innerHTML = '';
+  const aName = imgName(s.id);
+  const jName = imgName('jacket_' + s.id);
+  wrap.classList.remove('hidden');
+  if (!aName && !jName) {
+    wrap.style.justifyContent = 'center';
+    const ph = document.createElement('div');
+    ph.className = 'singlePhotoBox singleNoPhoto';
+    ph.textContent = '写真無し';
+    wrap.appendChild(ph);
+    return;
+  }
+  wrap.style.justifyContent = (aName && jName) ? 'center' : (aName ? 'flex-start' : 'flex-end');
+  for (const name of [aName, jName]) {
+    if (!name) continue;
+    const img = document.createElement('img');
+    img.className = 'singlePhotoBox';
+    img.alt = '';
+    wrap.appendChild(img);
+    setImg(img, name);
+  }
+}
 function buildSingle(s) {
   const y0 = capScroll('single');
   curSingle = s;
@@ -1823,7 +1856,7 @@ function buildSingle(s) {
   $('singleArtist').textContent = s.artist || '';
   $('singleMeta').textContent = s.year ? String(s.year) : '';
   $('singleMeta').classList.toggle('hidden', !s.year);
-  setImgByBase($('singleImage'), s.id);
+  buildSinglePhotos(s);
   const am = $('singleAm');
   am.style.display = 'block';
   am.href = s.am_url ? s.am_url : '#';
