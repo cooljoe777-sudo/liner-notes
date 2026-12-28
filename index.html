@@ -66,6 +66,8 @@
   .albrow:first-of-type { padding-top: 0; }
   .albyear { color: #ffb35c; white-space: nowrap; }
   .clamp { max-height: 220px; overflow: hidden; position: relative; }
+  .clamp6 { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .morebtn { margin-top: 10px; }
   a.amlink {
     display: block; text-align: center; background: #ff8c1a; color: #000; text-decoration: none;
     border-radius: 10px; padding: 11px 13px; font-size: 16px; font-weight: bold; margin: 16px auto; max-width: 520px;
@@ -369,7 +371,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-28 04:50版';
+const BUILD = '2026-12-28 11:41版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -536,14 +538,10 @@ async function deleteSingleImage(kind) {
   }));
   $('bioToggle').addEventListener('click', () => {
     log('「続きを読む」ボタンが押されました');
-    const bio = $('artistBio');
-    if (bio.classList.contains('clamp')) { bio.classList.remove('clamp'); $('bioToggle').textContent = '閉じる'; }
-    else { bio.classList.add('clamp'); $('bioToggle').textContent = '… 続きを読む'; }
+    toggleClamp($('artistBio'), $('bioToggle'));
   });
   $('noteToggle').addEventListener('click', () => {
-    const note = $('albumNote');
-    if (note.classList.contains('clamp')) { note.classList.remove('clamp'); $('noteToggle').textContent = '閉じる'; }
-    else { note.classList.add('clamp'); $('noteToggle').textContent = '… 続きを読む'; }
+    toggleClamp($('albumNote'), $('noteToggle'));
   });
   initAuth();
 });
@@ -1238,8 +1236,8 @@ function buildArtist(a) {
   setImgByBase($('artistPhoto'), a.id);
   const bio = $('artistBio');
   bio.textContent = a.bio || '（バイオグラフィは未登録です）';
-  bio.classList.add('clamp');
-  $('bioToggle').textContent = '… 続きを読む';
+  bio.classList.remove('clamp');
+  applyClamp(bio, $('bioToggle'));
   const albums = DB['albums.json'].filter(al => al.artist_id === a.id);
   const wrap = $('albumList');
   wrap.innerHTML = '<h2 style="color:#ff8c1a;font-size:18px;">アルバム</h2>';
@@ -1299,9 +1297,8 @@ function buildAlbum(al) {
   setImgByBase($('albumImage'), al.id);
   const note = $('albumNote');
   note.textContent = al.note || '（アルバム詳細は未登録です）';
-  note.classList.add('clamp');
-  $('noteToggle').textContent = '… 続きを読む';
-  $('noteToggle').style.display = al.note ? 'inline-block' : 'none';
+  note.classList.remove('clamp');
+  applyClamp(note, $('noteToggle'));
   const songs = DB['songs.json'].filter(s => s.album_id === al.id)
     .sort((x, y) => (parseInt(x.track_no, 10) || 0) - (parseInt(y.track_no, 10) || 0));
   const wrap = $('songList');
@@ -1324,6 +1321,25 @@ function buildAlbum(al) {
   saveNav('album');
   showView('album');
   restScroll('album', y0);
+}
+
+// ===== 長文の折りたたみ（最初の6行＋「続きを読む」） =====
+function applyClamp(el, btn) {
+  el.classList.add('clamp6');
+  btn.textContent = '… 続きを読む';
+  btn.style.display = 'none';
+  requestAnimationFrame(() => {
+    el.classList.remove('clamp6');
+    const full = el.scrollHeight;
+    el.classList.add('clamp6');
+    const shown = el.clientHeight;
+    if (full > shown + 4) { btn.style.display = ''; }
+    else { el.classList.remove('clamp6'); }
+  });
+}
+function toggleClamp(el, btn) {
+  if (el.classList.contains('clamp6')) { el.classList.remove('clamp6'); btn.textContent = '閉じる'; }
+  else { el.classList.add('clamp6'); btn.textContent = '… 続きを読む'; }
 }
 
 // ===== 編集機能 =====
@@ -1717,7 +1733,7 @@ function buildSong(s) {
   $('songMeta').textContent = (curAlbum ? curAlbum.title : '') + (s.track_no ? ' / Track ' + s.track_no : '');
   const wrap = $('songSections');
   wrap.innerHTML = '';
-  const addSection = (label, text, cls) => {
+  const addSection = (label, text, cls, clamp) => {
     const box = document.createElement('div');
     box.className = 'secbox' + (cls ? ' ' + cls : '');
     const h = document.createElement('h2');
@@ -1728,6 +1744,14 @@ function buildSong(s) {
     d.textContent = text;
     box.appendChild(h);
     box.appendChild(d);
+    if (clamp) {
+      const b = document.createElement('button');
+      b.className = 'sub ctlbtn morebtn';
+      b.textContent = '… 続きを読む';
+      b.addEventListener('click', () => toggleClamp(d, b));
+      box.appendChild(b);
+      applyClamp(d, b);
+    }
     wrap.appendChild(box);
   };
   const wide = window.matchMedia('(min-width: 900px)').matches;
@@ -1753,7 +1777,7 @@ function buildSong(s) {
     if (s.lyrics) addSection('歌詞', s.lyrics);
     if (s.translation) addSection('対訳', s.translation);
   }
-  if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow');
+  if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow', true);
   if (wrap.innerHTML === '') wrap.innerHTML = '<p class="status dim">歌詞・対訳・うんちく・エピソードなどは未登録です</p>';
   saveNav('song');
   showView('song');
@@ -1862,7 +1886,7 @@ function buildSingle(s) {
   am.href = s.am_url ? s.am_url : '#';
   const wrap = $('singleSections');
   wrap.innerHTML = '';
-  const addSection = (label, text, cls) => {
+  const addSection = (label, text, cls, clamp) => {
     const box = document.createElement('div');
     box.className = 'secbox' + (cls ? ' ' + cls : '');
     const h = document.createElement('h2');
@@ -1873,6 +1897,14 @@ function buildSingle(s) {
     d.textContent = text;
     box.appendChild(h);
     box.appendChild(d);
+    if (clamp) {
+      const b = document.createElement('button');
+      b.className = 'sub ctlbtn morebtn';
+      b.textContent = '… 続きを読む';
+      b.addEventListener('click', () => toggleClamp(d, b));
+      box.appendChild(b);
+      applyClamp(d, b);
+    }
     wrap.appendChild(box);
   };
   let albText = s.album ? String(s.album) : '';
@@ -1903,7 +1935,7 @@ function buildSingle(s) {
     }
     wrap.appendChild(box);
   }
-  if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow');
+  if (s.memo) addSection('うんちく・エピソードなど', s.memo, 'memoNarrow', true);
   const wide = window.matchMedia('(min-width: 900px)').matches;
   if (wide && s.lyrics && s.translation) {
     const grid = document.createElement('div');
