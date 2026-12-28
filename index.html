@@ -371,7 +371,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2026-12-28 11:41版';
+const BUILD = '2026-12-28 13:56版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -1643,6 +1643,40 @@ function openEdit(mode, data, parentId, backFn) {
     }
     editCtx.inputs[key] = { type: type, el: el };
     wrap.appendChild(box);
+  }
+  if (mode === 'album') {
+    const imgId = editCtx.data.id;
+    const ibox = document.createElement('div');
+    ibox.className = 'fieldbox';
+    const ilab = document.createElement('div');
+    ilab.className = 'fieldlabel'; ilab.textContent = 'アルバム写真';
+    ibox.appendChild(ilab);
+    const prev = document.createElement('img');
+    prev.className = 'photoimg hidden';
+    prev.alt = '';
+    ibox.appendChild(prev);
+    const ibtns = document.createElement('div');
+    ibtns.className = 'fieldbtns';
+    const bSet = document.createElement('button');
+    bSet.className = 'sub ctlbtn'; bSet.textContent = '画像を設定';
+    const bDel = document.createElement('button');
+    bDel.className = 'sub ctlbtn'; bDel.textContent = '画像を削除';
+    const refreshImg = () => {
+      setImgByBase(prev, imgId);
+      bDel.style.display = imgName(imgId) ? '' : 'none';
+    };
+    bSet.addEventListener('click', () => pickImageFor(imgId, refreshImg));
+    bDel.addEventListener('click', async () => {
+      if (!confirm('アルバム画像を削除しますか？')) return;
+      const n = imgName(imgId);
+      if (!n) { refreshImg(); return; }
+      try { await deleteImageFile(n); saveCache(); refreshImg(); }
+      catch (e) { alert('削除に失敗しました: ' + e.message); }
+    });
+    ibtns.appendChild(bSet); ibtns.appendChild(bDel);
+    ibox.appendChild(ibtns);
+    wrap.appendChild(ibox);
+    refreshImg();
   }
   $('editDelete').style.display = editCtx.isNew ? 'none' : 'block';
   setStatus($('editStatus'), '', '');
