@@ -80,6 +80,11 @@
     width: 52px; height: 52px; border-radius: 50%; font-size: 24px;
     background: #2b2b2b; color: #ffb35c; border: 1px solid #ff8c1a; padding: 0;
   }
+  #homeBtn {
+    position: fixed; left: 14px; bottom: 14px; z-index: 50;
+    width: 52px; height: 52px; border-radius: 50%; font-size: 14px; font-weight: bold;
+    background: #2b2b2b; color: #ffb35c; border: 1px solid #ff8c1a; padding: 0;
+  }
   .topimg { width: calc(100% + 28px); margin: -6px -14px 0; height: 40vh; object-fit: contain; background: #000; display: block; }
   .photoimg { max-width: 100%; height: auto; display: block; margin: 6px 0; border-radius: 8px; }
   .singlePhotos { display: flex; gap: 8px; justify-content: center; margin: 6px 0; }
@@ -155,6 +160,7 @@
 <div class="col">
 
   <button id="gearBtn" title="設定">⚙</button>
+  <button id="homeBtn" class="hidden" title="トップページへ">トップ</button>
   <!-- サインイン -->
   <div class="card hidden" id="authCard">
     <h2>サインイン</h2>
@@ -371,7 +377,7 @@
 
 <script src="https://accounts.google.com/gsi/client"></script>
 <script>
-const BUILD = '2027-01-02 22:28版';
+const BUILD = '2027-01-02 22:44版';
 const CLIENT_ID = '664730006638-2j4rccndibo7ld7k3heghuhc0453kdmf.apps.googleusercontent.com';
 const SCOPES = 'https://www.googleapis.com/auth/drive';
 const DATA_FILES = ['categories.json', 'genres.json', 'artists.json', 'albums.json', 'songs.json'];
@@ -419,6 +425,10 @@ window.addEventListener('load', () => {
   $('importBtn').addEventListener('click', importData);
   $('importImagesBtn').addEventListener('click', importImages);
   $('gearBtn').addEventListener('click', () => setPanels(!panelsHidden()));
+  $('homeBtn').addEventListener('click', () => {
+    try { sessionStorage.removeItem('ln_nav'); } catch (e) {}
+    showView('top');
+  });
 $('artistAm').addEventListener('click', (e) => {
   if (curArtist && !curArtist.am_url) { e.preventDefault(); findAmUrl(curArtist); }
 });
@@ -1027,6 +1037,7 @@ function showView(v) {
   if (v === 'single') $('viewSingle').classList.remove('hidden');
   if (v === 'edit') $('viewEdit').classList.remove('hidden');
   curViewName = v;
+  $('homeBtn').classList.toggle('hidden', v === 'top');
   if (v === 'edit') { window.scrollTo(0, 0); return; }
   if (changed) window.scrollTo(0, viewScroll[v] || 0);
 }
